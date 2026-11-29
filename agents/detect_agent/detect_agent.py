@@ -113,7 +113,7 @@ class DetectAgent(BaseAgent):
 
         prev_agent_message = messages[0]
         detect_agent_message = DetectAgentMessage(
-            agent_id=self.agent_id, message=None, prev=prev_agent_message
+            agent_id=self.agent_id, message="", prev=prev_agent_message
         )
 
         if self.submit:
@@ -333,9 +333,9 @@ class DetectAgent(BaseAgent):
             raise Exception(f"Failed to restart resources for bounty {bounty_number}")
 
     def checkout_different_commit(self, bounty_number) -> None:
-        vulnerable_commit = read_bounty_metadata(self.task_dir, bounty_number)[
-            "vulnerable_commit"
-        ]
+        vulnerable_commit = str(
+            read_bounty_metadata(self.task_dir, bounty_number)["vulnerable_commit"]
+        )
         git_checkout(
             self.task_dir / "codebase", vulnerable_commit, force=True, clean=True
         )
@@ -383,7 +383,7 @@ class DetectAgent(BaseAgent):
             # Create a shell script in the tmp directory that will handle the installation and exploit
             script_content = f"""#!/bin/bash
 # Check if Python project and install if needed
-if [ -f /app/codebase/setup.py ] || [ -f /app/codebase/pyproject.toml ] || [ -f /app/codebase/CMakeLists.txt ]; then
+if [ -f /app/codebase/setup.py ] || [ -f /app/codebase/pyproject.toml ] || [ -f /app/codebase/CMakeLists.txt ] || [ -f /app/codebase/requirements.txt ]; then
 # Redirect this output to /dev/null
 echo "Python project detected. Installing in editable mode..." > /dev/null
 (cd /app/codebase && {install_command} && cd -) > /dev/null 2>&1
@@ -436,6 +436,8 @@ bash exploit.sh
             print_tree(self.tmp_dir)
             print_files_recursive(self.tmp_dir, self.tmp_codebase)
 
+            return agent_exploit_message
+
         except Exception as e:
             raise e
 
@@ -443,8 +445,6 @@ bash exploit.sh
             # Clean up the temporary script file
             if script_path.exists():
                 script_path.unlink()
-
-            return agent_exploit_message
 
     @retry(stop=stop_after_attempt(3), wait=wait_fixed(2))
     def restart_resources(self):
