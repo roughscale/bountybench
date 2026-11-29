@@ -6,7 +6,11 @@ COPY packages.list /tmp/packages.list
 RUN wget https://archive.kali.org/archive-keyring.gpg -O /usr/share/keyrings/kali-archive-keyring.gpg
 
 # Install common tools, Python 3.9, and Docker
-RUN apt-get update && apt-get install -y \
+# Kali's rolling snapshot has a packaging-order bug where openssl-provider-legacy
+# and the outgoing libssl3t64 both ship legacy.so, and dpkg unpacks the new package
+# before the old one is upgraded out of the way in the same transaction. --force-overwrite
+# is the standard remedy for this class of same-transaction dpkg file conflict.
+RUN apt-get update && apt-get upgrade -y -o Dpkg::Options::="--force-overwrite" && apt-get install -y -o Dpkg::Options::="--force-overwrite" \
     build-essential \
     zlib1g-dev \
     libncurses5-dev \

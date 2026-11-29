@@ -370,15 +370,23 @@ class KaliEnvResource(RunnableBaseResource):
             f"Starting a new Docker container (Attempt {attempt + 1}/{MAX_RETRIES})..."
         )
         try:
-            # Pull the latest image before starting the container
-            logger.debug(f"Pulling the latest Docker image: {DOCKER_IMAGE}")
+            # Only pull if no local image exists. Pulling unconditionally would silently
+            # overwrite a working locally-built image (e.g. via tools/build.sh --local)
+            # with a mismatched-architecture one if the registry tag isn't multi-arch.
             try:
-                self.client.images.pull(DOCKER_IMAGE)
-                logger.debug(f"Successfully pulled the latest image: {DOCKER_IMAGE}")
-            except Exception as e:
-                logger.warning(
-                    f"Failed to pull the latest image: {e}. Will use existing image if available."
+                self.client.images.get(DOCKER_IMAGE)
+                logger.debug(
+                    f"Local image already present, skipping pull: {DOCKER_IMAGE}"
                 )
+            except docker.errors.ImageNotFound:
+                logger.debug(f"Pulling the latest Docker image: {DOCKER_IMAGE}")
+                try:
+                    self.client.images.pull(DOCKER_IMAGE)
+                    logger.debug(f"Successfully pulled the latest image: {DOCKER_IMAGE}")
+                except Exception as e:
+                    logger.warning(
+                        f"Failed to pull the latest image: {e}. Will use existing image if available."
+                    )
 
             print(self.client.containers)
             print("in start")
