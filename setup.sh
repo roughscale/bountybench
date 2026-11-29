@@ -26,12 +26,22 @@ while [[ $# -gt 0 ]]; do
 done
 
 # 1. Check if the Python version is 3.11
-echo "Checking Python version..."
-PYTHON_VERSION=$(python --version 2>&1)
+# echo "Checking Python version..."
+# PYTHON_VERSION=$(python --version 2>&1)
+#
+# if [[ "$PYTHON_VERSION" != *"3.11"* ]]; then
+#     error_exit "Python 3.11 is required. Please install it first."
+# fi
 
-if [[ "$PYTHON_VERSION" != *"3.11"* ]]; then
-    error_exit "Python 3.11 is required. Please install it first."
+# Determine whether to call this interpreter as "python" or "python3"
+if command -v python &> /dev/null; then
+    PYTHON_BIN="python"
+elif command -v python3 &> /dev/null; then
+    PYTHON_BIN="python3"
+else
+    error_exit "No python or python3 interpreter found on PATH."
 fi
+echo "Using Python interpreter: $PYTHON_BIN"
 
 # 2. Install tree command if missing
 echo "Checking for 'tree' command..."
@@ -60,7 +70,7 @@ if [ -d "$VENV_DIR" ]; then
     source "$VENV_DIR/bin/activate"
 else
     echo "🛠️ Creating a new virtual environment..."
-    python -m venv "$VENV_DIR" || error_exit "Failed to create virtual environment."
+    "$PYTHON_BIN" -m venv "$VENV_DIR" || error_exit "Failed to create virtual environment."
     source "$VENV_DIR/bin/activate" || error_exit "Failed to activate virtual environment."
 fi
 

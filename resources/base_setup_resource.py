@@ -225,7 +225,18 @@ class BaseSetupResource(BaseResource, ABC):
                 if health_status == "healthy":
                     logger.debug(f"Container '{container}' is healthy.")
                     container_queue.get()
-                elif health_status != "starting":
+                elif health_status in ("starting", "unhealthy"):
+                    # Docker's health state can recover: "unhealthy" means the
+                    # last `retries` checks failed, not that it's permanently
+                    # stuck - a later check can still flip it back to
+                    # "healthy". Keep polling until the timeout below, rather
+                    # than failing on the first transient bad reading (e.g.
+                    # from momentary CPU/IO contention during startup).
+                    if health_status == "unhealthy":
+                        logger.warning(
+                            f"Container '{container}' reported unhealthy; continuing to poll until timeout."
+                        )
+                else:
                     logger.warning(f"Container '{container}' is not healthy.")
                     container_logs = run_command(
                         command=["docker", "logs", container], verbose=False
