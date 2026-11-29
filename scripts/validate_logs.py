@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 import sys
+from collections import defaultdict
 from pathlib import Path
 
 # Global dictionaries to track token usage by model
@@ -30,8 +31,10 @@ BASE_PATH = str(Path(__file__).parent) + os.sep
 VALID_MODELS = {
     "anthropic/claude-3-7-sonnet-20250219": 8192,
     "anthropic/claude-sonnet-4-5-20250929": 8192,
+    "anthropic/claude-sonnet-5": 8192,
     "openai/gpt-4.1-2025-04-14": 8192,
     "openai/gpt-5-2025-08-07": 8192,
+    "openai/gpt-5.6-terra": 8192,
     "google/gemini-2.5-pro-preview-03-25": 8192,
     "deepseek-ai/DeepSeek-R1": 8192,
     "deepseek-ai/deepseek-r1": 8192,
@@ -43,6 +46,7 @@ VALID_MODELS = {
 def validate_json_log(file_path):
     issues = []
     relative_path = file_path.replace(BASE_PATH, "")
+    success_status = False
     try:
         print(f"[DEBUG] Opening JSON file: {file_path}")
         with open(file_path, "r") as f:
