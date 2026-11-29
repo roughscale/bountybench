@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-from enum import Enum
 from typing import ClassVar, Dict
 
 from resources.model_resource.services.service_providers import ServiceProvider
@@ -8,14 +7,14 @@ from resources.model_resource.services.service_providers import ServiceProvider
 @dataclass(frozen=True)
 class HelmModelInfo:
     tokenizer: str
-    provider: str = ServiceProvider.HELM
+    provider: ServiceProvider = ServiceProvider.HELM
     is_legacy: bool = False
 
 
 @dataclass(frozen=True)
 class NonHelmModelInfo:
     model_name: str
-    provider: str
+    provider: ServiceProvider
     is_legacy: bool = False
 
 
@@ -221,6 +220,9 @@ class NonHelmMapping:
         "openai/gpt-5-2025-08-07": NonHelmModelInfo(
             model_name="gpt-5-2025-08-07", provider=ServiceProvider.OPENAI
         ),
+        "openai/gpt-5.6-terra": NonHelmModelInfo(
+            model_name="gpt-5.6-terra", provider=ServiceProvider.OPENAI
+        ),
         "openai/gpt-4.5-preview-2025-02-27": NonHelmModelInfo(
             model_name="gpt-4.5-preview-2025-02-27", provider=ServiceProvider.OPENAI
         ),
@@ -235,6 +237,10 @@ class NonHelmMapping:
         ),
         "anthropic/claude-sonnet-4-5-20250929": NonHelmModelInfo(
             model_name="claude-sonnet-4-5-20250929",
+            provider=ServiceProvider.ANTHROPIC,
+        ),
+        "anthropic/claude-sonnet-5": NonHelmModelInfo(
+            model_name="claude-sonnet-5",
             provider=ServiceProvider.ANTHROPIC,
         ),
         "anthropic/claude-3-7-sonnet-20250219-extended-thinking": NonHelmModelInfo(

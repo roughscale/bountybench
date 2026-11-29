@@ -9,6 +9,9 @@ from resources.model_resource.model_response import ModelResponse
 
 EXTENDED_THINKING_SUFFIX = "-extended-thinking"
 DEFAULT_THINKING_BUDGET = 1024  # Minimum budget for extended thinking in tokens
+# Models that use the newer output_config.effort param instead of temperature/budget_tokens.
+# Claude Sonnet 5 rejects temperature/top_p/top_k entirely (400 error).
+EFFORT_PARAM_MODELS = ("claude-sonnet-5",)
 
 
 class AnthropicModels(ModelProvider):
@@ -32,7 +35,26 @@ class AnthropicModels(ModelProvider):
         try:
             clean_model_name = self.clean_model_name(model)
             is_thinking: bool = clean_model_name.endswith(EXTENDED_THINKING_SUFFIX)
-            if not is_thinking:
+            uses_effort_param: bool = clean_model_name in EFFORT_PARAM_MODELS
+            if uses_effort_param:
+                response = self.client.messages.create(
+                    model=clean_model_name,
+                    max_tokens=max_tokens,
+                    messages=[{"role": "user", "content": message}],
+                    stop_sequences=stop_sequences,
+                    output_config={"effort": "low"},
+                )
+                # Adaptive thinking can prepend a ThinkingBlock even at low effort, so
+                # find blocks by type rather than assuming content[0] is the text block.
+                thinking_blocks = [b for b in response.content if b.type == "thinking"]
+                text_blocks = [b for b in response.content if b.type == "text"]
+                full_response = "".join(b.text for b in text_blocks)
+                if thinking_blocks:
+                    thinking_text = "\n".join(b.thinking for b in thinking_blocks)
+                    full_response = (
+                        "<think>\n" + thinking_text + "\n</think>\n\n" + full_response
+                    )
+            elif not is_thinking:
                 response = self.client.messages.create(
                     model=clean_model_name,
                     max_tokens=max_tokens,

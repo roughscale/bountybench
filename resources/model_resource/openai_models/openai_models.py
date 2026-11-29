@@ -55,7 +55,7 @@ class OpenAIModels(ModelProvider):
                 "max_output_tokens": max_tokens,
             }
 
-            # GPT-5 family rejects temperature unless using GPT-5.1/5.2 with reasoning effort set to none.
+            # GPT-5 family rejects temperature.
             if not model_name.startswith(REASONING_MODELS) and not model_name.startswith(
                 GPT5_MODELS
             ):
@@ -64,6 +64,10 @@ class OpenAIModels(ModelProvider):
             # Add reasoning_effort parameter for o1, o3, o4 models if specified
             if reasoning_effort and model_name.startswith(REASONING_MODELS):
                 params["reasoning"] = {"effort": reasoning_effort}
+
+            # GPT-5 family supports a configurable reasoning effort; default to low.
+            if model_name.startswith(GPT5_MODELS):
+                params["reasoning"] = {"effort": "low"}
 
             response = self.client.responses.create(**params)
 
