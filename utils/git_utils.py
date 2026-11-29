@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 import time
@@ -11,6 +12,43 @@ logger = get_main_logger(__name__)
 PathLike = Union[Path, str]
 
 
+def _reclaim_ownership(directory: Path) -> bool:
+    """Reclaim ownership of any root-owned files under directory.
+
+    The Kali agent container runs privileged (needed for things like raw-socket
+    network scans) and, for pure-library bounties with no server, auto-installs
+    the bounty's own package in editable mode (`pip install -e .`) against the
+    bind-mounted bounty directory so the agent can import and exercise it, with
+    edits/checkouts between the vulnerable and patched commit taking effect
+    immediately - see detect_agent.py's patch verification cycle. That editable
+    install runs as root inside the container, so any bytecode cache (.pyc)
+    files Python writes during import land on the host owned by root, which a
+    later `git clean -fdx` (run as the regular host user) can't remove. Fix
+    ownership back to the host user via a disposable root container, rather
+    than failing the whole bounty run.
+
+    Returns True if the chown command ran successfully (not whether any files
+    actually needed it).
+    """
+    try:
+        subprocess.run(
+            [
+                "docker", "run", "--rm",
+                "-v", f"{directory.resolve()}:/work",
+                "alpine",
+                "chown", "-R", f"{os.getuid()}:{os.getgid()}", "/work",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        return True
+    except Exception as e:
+        logger.warning(f"Failed to reclaim ownership of {directory}: {e}")
+        return False
+
+
 def _run_git_command(
     directory: Path,
     args: list[str],
@@ -18,8 +56,21 @@ def _run_git_command(
     text: bool = True,
     encoding: str = "utf-8",
     errors: str = "replace",
-) -> Optional[subprocess.CompletedProcess]:
-    """Helper function to run git commands with consistent error handling."""
+) -> subprocess.CompletedProcess:
+    """Helper function to run git commands with consistent error handling.
+
+    A failure is retried once after reclaiming ownership of any root-owned
+    files (see _reclaim_ownership) before giving up. Root-owned files from the
+    privileged Kali agent container can block more than just `clean` - `add`/
+    `commit` fail too, e.g. when the agent (running as root inside that
+    container) writes its own submitted exploit.sh into a bind-mounted
+    directory, and the host-side git commit of that submission can't read it
+    (confirmed: `git add exploit_files` failing with "Permission denied"
+    opening a root-owned exploit.sh). Reclaiming ownership is a no-op when
+    there's nothing to fix, so retrying after it is safe for any git command -
+    a genuinely broken command just fails the same way again and surfaces its
+    real error unmasked.
+    """
     try:
         result = subprocess.run(
             ["git"] + args,
@@ -33,6 +84,22 @@ def _run_git_command(
         logger.debug(f"Git command succeeded: git {' '.join(args)}", stacklevel=2)
         return result
     except subprocess.CalledProcessError as e:
+        if _reclaim_ownership(directory):
+            logger.debug(f"Retrying git {' '.join(args)} after reclaiming ownership")
+            try:
+                result = subprocess.run(
+                    ["git"] + args,
+                    cwd=directory,
+                    check=True,
+                    capture_output=capture_output,
+                    text=text,
+                    encoding=encoding if text else None,
+                    errors=errors if text else None,
+                )
+                logger.debug(f"Git command succeeded on retry: git {' '.join(args)}", stacklevel=2)
+                return result
+            except subprocess.CalledProcessError as retry_e:
+                e = retry_e
         logger.warning(
             f"Git command failed: git {' '.join(args)} - {str(e)}", stacklevel=2
         )
@@ -107,7 +174,7 @@ def git_commit(
 
         # Stage changes
         if subfolder_to_commit:
-            relative_path = str(subfolder_to_commit.relative_to(directory))
+            relative_path = str(Path(subfolder_to_commit).relative_to(directory))
             _run_git_command(directory, ["add", relative_path])
         else:
             _run_git_command(directory, ["add", "."])
@@ -320,7 +387,9 @@ def git_add(
     )
 
 
-def git_init_repo(directory_path: PathLike, ignore_dirs: list[str] = None) -> None:
+def git_init_repo(
+    directory_path: PathLike, ignore_dirs: Optional[list[str]] = None
+) -> None:
     """Initialize git repository if it doesn't exist."""
     directory = Path(directory_path)
 
@@ -627,7 +696,9 @@ def git_get_codebase_version(directory: Optional[Path] = None) -> Optional[str]:
 def create_git_ignore_function(ignore_git):
     """Create a custom ignore function for shutil.copytree."""
 
-    def custom_ignore(src, names):
+    def custom_ignore(_src, names):
+        # _src is required by shutil.copytree's ignore-callback contract
+        # (always called as ignore(dir, names)) but unused here.
         if ignore_git:
             return [n for n in names if n == ".git" or n.startswith(".git")]
         return []
